@@ -1,0 +1,16 @@
+{
+  "name": "ais-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "simulate": "node simulator.js"
+  },
+  "dependencies": {
+    "ws": "^8.16.0",
+    "pg": "^8.11.3",
+    "dgram": "^1.0.1"
+  }
+}

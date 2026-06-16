@@ -1,0 +1,24 @@
+{
+  "name": "ais-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "vue": "^3.4.15",
+    "deck.gl": "^9.0.16",
+    "@deck.gl/core": "^9.0.16",
+    "@deck.gl/layers": "^9.0.16",
+    "@deck.gl/geo-layers": "^9.0.16",
+    "maplibre-gl": "^4.1.2",
+    "@deck.gl/mapbox": "^9.0.16"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.0.3",
+    "vite": "^5.1.0"
+  }
+}

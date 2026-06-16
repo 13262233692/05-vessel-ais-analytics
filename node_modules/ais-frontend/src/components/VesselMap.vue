@@ -6,7 +6,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { Deck } from '@deck.gl/core'
 import { ScatterplotLayer, PathLayer, PolygonLayer } from '@deck.gl/layers'
-import { vessels, selectedVessel, trajectory, selectVessel, activeWarningZone, warningZoneVessels } from '../store/ais-store.js'
+import { vessels, selectedVessel, trajectory, selectVessel, activeWarningZone, warningZoneVessels, collisionAlerts } from '../store/ais-store.js'
 import { CHINA_PORTS } from '../utils/port-data.js'
 import { getVesselColor, getVesselSize, headingToArrow } from '../utils/map-utils.js'
 
@@ -81,6 +81,30 @@ function getSelectedVesselPosition() {
   return { position: [v.longitude, v.latitude], mmsi: v.mmsi }
 }
 
+function getCollisionVesselData() {
+  const alerts = collisionAlerts.value || []
+  const seen = new Map()
+  for (const a of alerts) {
+    if (!seen.has(a.mmsiA)) {
+      seen.set(a.mmsiA, { position: a.posA, mmsi: a.mmsiA, severity: a.severity })
+    } else {
+      const prev = seen.get(a.mmsiA)
+      if (a.severity === 'critical' || (a.severity === 'danger' && prev.severity !== 'critical')) {
+        seen.set(a.mmsiA, { position: a.posA, mmsi: a.mmsiA, severity: a.severity })
+      }
+    }
+    if (!seen.has(a.mmsiB)) {
+      seen.set(a.mmsiB, { position: a.posB, mmsi: a.mmsiB, severity: a.severity })
+    } else {
+      const prev = seen.get(a.mmsiB)
+      if (a.severity === 'critical' || (a.severity === 'danger' && prev.severity !== 'critical')) {
+        seen.set(a.mmsiB, { position: a.posB, mmsi: a.mmsiB, severity: a.severity })
+      }
+    }
+  }
+  return Array.from(seen.values())
+}
+
 function colorHexToRgb(hex) {
   return [
     parseInt(hex.slice(1, 3), 16),
@@ -95,6 +119,8 @@ function buildLayers() {
   const trajData = getTrajectoryData()
   const selPos = getSelectedVesselPosition()
   const zoom = deck ? deck.viewState?.zoom : 5
+  const now = Date.now()
+  const flashPhase = Math.sin(now / 300) * 0.5 + 0.5
 
   const layers = [
     new PolygonLayer({
@@ -162,6 +188,82 @@ function buildLayers() {
         if (info.object) {
           selectVessel(info.object.mmsi)
         }
+      },
+    }),
+
+    new PathLayer({
+      id: 'collision-lines',
+      data: (collisionAlerts.value || []).filter(a => a.collisionPoint).map(a => ({
+        path: [a.posA, a.collisionPoint, a.posB],
+        severity: a.severity,
+        cpa: a.cpa,
+        tcpaMin: a.tcpaMin,
+        mmsiA: a.mmsiA,
+        mmsiB: a.mmsiB,
+      })),
+      getPath: d => d.path,
+      getWidth: 2,
+      widthMinPixels: 2,
+      widthMaxPixels: 4,
+      getColor: d => {
+        if (d.severity === 'critical') return [255, 40, 40, 200]
+        if (d.severity === 'danger') return [255, 120, 0, 180]
+        return [255, 200, 0, 160]
+      },
+      dashArray: [4, 4],
+      dashJustified: true,
+      pickable: true,
+    }),
+
+    new ScatterplotLayer({
+      id: 'collision-vessels-glow',
+      data: getCollisionVesselData(),
+      getPosition: d => d.position,
+      getRadius: d => d.severity === 'critical' ? 500 : 300,
+      radiusMinPixels: 12,
+      radiusMaxPixels: 30,
+      getFillColor: d => {
+        const alpha = Math.round(80 + 175 * flashPhase)
+        if (d.severity === 'critical') return [255, 0, 0, alpha]
+        if (d.severity === 'danger') return [255, 100, 0, alpha]
+        return [255, 200, 0, alpha]
+      },
+      stroked: true,
+      getLineColor: d => {
+        if (d.severity === 'critical') return [255, 50, 50, 255]
+        if (d.severity === 'danger') return [255, 150, 0, 255]
+        return [255, 220, 0, 255]
+      },
+      getLineWidth: 2,
+      lineWidthMinPixels: 2,
+      pickable: false,
+      updateTriggers: {
+        getFillColor: [flashPhase],
+      },
+    }),
+
+    new ScatterplotLayer({
+      id: 'collision-points',
+      data: (collisionAlerts.value || [])
+        .filter(a => a.collisionPoint)
+        .map(a => ({
+          position: a.collisionPoint,
+          severity: a.severity,
+          cpa: a.cpa,
+          tcpaMin: a.tcpaMin,
+        })),
+      getPosition: d => d.position,
+      getRadius: 200,
+      radiusMinPixels: 6,
+      radiusMaxPixels: 14,
+      getFillColor: [255, 0, 0, Math.round(150 + 105 * flashPhase)],
+      stroked: true,
+      getLineColor: [255, 255, 255, 200],
+      getLineWidth: 1,
+      lineWidthMinPixels: 1,
+      pickable: true,
+      updateTriggers: {
+        getFillColor: [flashPhase],
       },
     }),
 
@@ -242,6 +344,23 @@ onMounted(() => {
     layers: [],
     getTooltip: ({ object }) => {
       if (!object) return null
+      if (object.cpa !== undefined && object.tcpaMin !== undefined) {
+        return {
+          html: `<div style="font-size:12px;color:#e0e8f0;font-family:monospace;">
+            <div style="color:#ff4444;font-weight:bold;">⚠ 碰撞预警</div>
+            <div>CPA: ${object.cpa?.toFixed(3) || '--'} NM</div>
+            <div>TCPA: ${object.tcpaMin?.toFixed(1) || '--'} min</div>
+            <div>船A: ${object.mmsiA || '--'}</div>
+            <div>船B: ${object.mmsiB || '--'}</div>
+          </div>`,
+          style: {
+            background: 'rgba(60, 8, 8, 0.92)',
+            border: '1px solid rgba(255, 40, 40, 0.5)',
+            borderRadius: '6px',
+            padding: '8px 12px',
+          },
+        }
+      }
       if (object.mmsi) {
         return {
           html: `<div style="font-size:12px;color:#e0e8f0;font-family:monospace;">

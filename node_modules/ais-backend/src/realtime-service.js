@@ -2,6 +2,7 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { createServer } from 'http'
 import { db } from './database.js'
 import { GeoCache } from './geo-cache.js'
+import { CpaEngine } from './cpa-engine.js'
 
 const QUERY_RESULT_TTL = 2000
 const GEO_CACHE_TTL = 60000
@@ -19,6 +20,7 @@ class RealtimeService {
     this.MAX_BUFFER_SIZE = 500
 
     this.geoCache = new GeoCache({ ttl: GEO_CACHE_TTL, maxEntries: 100000 })
+    this.cpaEngine = new CpaEngine()
     this.queryCache = new Map()
     this.pendingQueries = new Map()
     this.cacheStats = { hits: 0, misses: 0, geoHits: 0, geoMisses: 0 }
@@ -62,6 +64,9 @@ class RealtimeService {
 
     setInterval(() => this.cleanupCache(), 30000)
 
+    this.cpaEngine.start(this.geoCache.positions)
+    this.cpaBroadcastInterval = setInterval(() => this.broadcastCollisionAlerts(), 3000)
+
     this.httpServer.listen(port, () => {
       console.log(`[WS+HTTP] Server listening on port ${port}`)
       console.log(`[Cache] Geo cache initialized with TTL ${GEO_CACHE_TTL / 1000}s`)
@@ -90,6 +95,17 @@ class RealtimeService {
     }
   }
 
+  broadcastCollisionAlerts() {
+    const alerts = this.cpaEngine.getAlerts()
+    if (alerts.length === 0) return
+    const msg = JSON.stringify({ type: 'collision-alerts', data: alerts })
+    for (const client of this.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(msg)
+      }
+    }
+  }
+
   handleClientMessage(ws, msg) {
     if (msg.type === 'ping') {
       this.safeSend(ws, { type: 'pong' })
@@ -98,7 +114,7 @@ class RealtimeService {
 
   handleHttpRequest(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
     res.setHeader('X-Powered-By', 'AIS Analytics')
     if (req.method === 'OPTIONS') {
@@ -113,10 +129,12 @@ class RealtimeService {
       this._handleCachable(req, res, 'stats', async () => {
         const dbStats = await db.getStats()
         const geoStats = this.geoCache.getStats()
+        const cpaStats = this.cpaEngine.getStats()
         return {
           ...dbStats,
           cacheStats: this.cacheStats,
           geoCacheStats: geoStats,
+          cpaStats,
           inMemoryVessels: this.latestPositions.size,
         }
       }, 3000)
@@ -283,6 +301,15 @@ class RealtimeService {
       return
     }
 
+    if (url.pathname === '/api/collision-alerts') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        alerts: this.cpaEngine.getAlerts(),
+        stats: this.cpaEngine.getStats(),
+      }))
+      return
+    }
+
     if (url.pathname === '/api/cache-stats') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({
@@ -400,6 +427,8 @@ class RealtimeService {
   stop() {
     if (this.flushInterval) clearInterval(this.flushInterval)
     if (this.statsRefreshTimer) clearInterval(this.statsRefreshTimer)
+    if (this.cpaBroadcastInterval) clearInterval(this.cpaBroadcastInterval)
+    this.cpaEngine.stop()
     if (this.wss) this.wss.close()
     if (this.httpServer) this.httpServer.close()
   }

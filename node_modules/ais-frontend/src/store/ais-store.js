@@ -5,6 +5,8 @@ const selectedVessel = ref(null)
 const trajectory = ref([])
 const activeWarningZone = ref(null)
 const warningZoneVessels = ref([])
+const collisionAlerts = ref([])
+const cpaStats = ref({ totalAlerts: 0, critical: 0, danger: 0, warning: 0 })
 const stats = ref({
   totalVessels: 0,
   activeVessels: 0,
@@ -64,12 +66,22 @@ function setWarningZoneVessels(vessels) {
   warningZoneVessels.value = vessels
 }
 
+function setCollisionAlerts(alerts) {
+  collisionAlerts.value = alerts
+}
+
+function setCpaStats(data) {
+  cpaStats.value = data
+}
+
 export {
   vessels,
   selectedVessel,
   trajectory,
   activeWarningZone,
   warningZoneVessels,
+  collisionAlerts,
+  cpaStats,
   stats,
   updatePosition,
   updateSnapshot,
@@ -80,4 +92,6 @@ export {
   setStats,
   setActiveWarningZone,
   setWarningZoneVessels,
+  setCollisionAlerts,
+  setCpaStats,
 }

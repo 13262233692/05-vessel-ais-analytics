@@ -197,4 +197,8 @@ export async function fetchPolygonVessels(polygon) {
   })
 }
 
+export async function fetchCollisionAlerts() {
+  return requestCtrl.fetchWithCancel('collision-alerts', `${API_BASE}/collision-alerts`)
+}
+
 export { AisWebSocket, requestCtrl }

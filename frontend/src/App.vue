@@ -4,6 +4,7 @@
     <div class="left-panels">
       <StatsPanel class="stats-panel" />
       <WarningZonePanel class="warning-panel" />
+      <CollisionAlertPanel class="collision-panel" />
     </div>
     <VesselDetail v-if="selectedVessel" class="vessel-detail" />
     <HeaderBar class="header-bar" />
@@ -15,10 +16,11 @@
 import VesselMap from './components/VesselMap.vue'
 import StatsPanel from './components/StatsPanel.vue'
 import WarningZonePanel from './components/WarningZonePanel.vue'
+import CollisionAlertPanel from './components/CollisionAlertPanel.vue'
 import VesselDetail from './components/VesselDetail.vue'
 import HeaderBar from './components/HeaderBar.vue'
 import LegendPanel from './components/LegendPanel.vue'
-import { selectedVessel, updatePosition, updateSnapshot, setStats, vessels } from './store/ais-store.js'
+import { selectedVessel, updatePosition, updateSnapshot, setStats, setCollisionAlerts, setCpaStats, vessels } from './store/ais-store.js'
 import { AisWebSocket, fetchStats } from './services/ais-api.js'
 import { generateVessels, tickVessels } from './utils/simulator.js'
 import { onMounted, onUnmounted } from 'vue'
@@ -39,6 +41,9 @@ onMounted(() => {
   ws.on('snapshot', (data) => {
     updateSnapshot(data)
     wsConnected = true
+  })
+  ws.on('collision-alerts', (data) => {
+    setCollisionAlerts(data)
   })
   ws.connect()
 
@@ -146,6 +151,9 @@ html, body, #app {
 }
 
 .warning-panel {
+}
+
+.collision-panel {
 }
 
 .vessel-detail {

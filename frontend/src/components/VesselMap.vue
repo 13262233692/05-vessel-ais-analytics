@@ -6,7 +6,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { Deck } from '@deck.gl/core'
 import { ScatterplotLayer, PathLayer, PolygonLayer } from '@deck.gl/layers'
-import { vessels, selectedVessel, trajectory, selectVessel } from '../store/ais-store.js'
+import { vessels, selectedVessel, trajectory, selectVessel, activeWarningZone, warningZoneVessels } from '../store/ais-store.js'
 import { CHINA_PORTS } from '../utils/port-data.js'
 import { getVesselColor, getVesselSize, headingToArrow } from '../utils/map-utils.js'
 
@@ -110,6 +110,19 @@ function buildLayers() {
       pickable: true,
     }),
 
+    new PolygonLayer({
+      id: 'warning-zone',
+      data: activeWarningZone?.value ? [activeWarningZone.value] : [],
+      getPolygon: d => d.polygon,
+      filled: true,
+      stroked: true,
+      getFillColor: [255, 60, 60, 25],
+      getLineColor: [255, 80, 80, 200],
+      getLineWidth: 3,
+      lineWidthMinPixels: 2,
+      pickable: false,
+    }),
+
     new ScatterplotLayer({
       id: 'vessels',
       data: vesselData,
@@ -129,6 +142,26 @@ function buildLayers() {
       },
       updateTriggers: {
         getRadius: [zoom],
+      },
+    }),
+
+    new ScatterplotLayer({
+      id: 'warning-vessels',
+      data: warningZoneVessels?.value || [],
+      getPosition: d => [d.longitude, d.latitude],
+      getRadius: 80,
+      radiusMinPixels: 4,
+      radiusMaxPixels: 16,
+      getFillColor: [255, 80, 80, 220],
+      stroked: true,
+      getLineColor: [255, 200, 0, 255],
+      getLineWidth: 2,
+      lineWidthMinPixels: 1,
+      pickable: true,
+      onClick: (info) => {
+        if (info.object) {
+          selectVessel(info.object.mmsi)
+        }
       },
     }),
 

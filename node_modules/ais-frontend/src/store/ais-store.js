@@ -3,6 +3,8 @@ import { reactive, ref } from 'vue'
 const vessels = reactive(new Map())
 const selectedVessel = ref(null)
 const trajectory = ref([])
+const activeWarningZone = ref(null)
+const warningZoneVessels = ref([])
 const stats = ref({
   totalVessels: 0,
   activeVessels: 0,
@@ -54,10 +56,20 @@ function setStats(data) {
   stats.value = data
 }
 
+function setActiveWarningZone(zone) {
+  activeWarningZone.value = zone
+}
+
+function setWarningZoneVessels(vessels) {
+  warningZoneVessels.value = vessels
+}
+
 export {
   vessels,
   selectedVessel,
   trajectory,
+  activeWarningZone,
+  warningZoneVessels,
   stats,
   updatePosition,
   updateSnapshot,
@@ -66,4 +78,6 @@ export {
   clearSelection,
   setTrajectory,
   setStats,
+  setActiveWarningZone,
+  setWarningZoneVessels,
 }

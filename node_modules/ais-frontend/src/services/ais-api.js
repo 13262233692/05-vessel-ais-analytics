@@ -1,6 +1,94 @@
 const WS_URL = `ws://${window.location.hostname}:4000`
 const API_BASE = `http://${window.location.hostname}:4000/api`
 
+class RequestController {
+  constructor() {
+    this.abortControllers = new Map()
+    this.pendingPromises = new Map()
+    this.cache = new Map()
+    this.cacheTTL = 2000
+  }
+
+  cancel(key) {
+    const ctrl = this.abortControllers.get(key)
+    if (ctrl) {
+      ctrl.abort()
+      this.abortControllers.delete(key)
+    }
+    this.pendingPromises.delete(key)
+  }
+
+  cancelAll() {
+    for (const ctrl of this.abortControllers.values()) {
+      ctrl.abort()
+    }
+    this.abortControllers.clear()
+    this.pendingPromises.clear()
+  }
+
+  async fetchWithCancel(key, url, options = {}) {
+    const cached = this.cache.get(key)
+    if (cached && Date.now() - cached.time < this.cacheTTL) {
+      return cached.data.clone ? await cached.data.json() : cached.data
+    }
+
+    const pending = this.pendingPromises.get(key)
+    if (pending) {
+      return pending
+    }
+
+    this.cancel(key)
+
+    const controller = new AbortController()
+    this.abortControllers.set(key, controller)
+
+    const promise = fetch(url, {
+      ...options,
+      signal: controller.signal,
+    }).then(async (res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      this.cache.set(key, { data, time: Date.now() })
+      if (this.cache.size > 50) {
+        const keys = Array.from(this.cache.keys())
+        for (let i = 0; i < 20; i++) {
+          this.cache.delete(keys[i])
+        }
+      }
+      return data
+    }).catch((err) => {
+      if (err.name === 'AbortError') {
+        return null
+      }
+      throw err
+    }).finally(() => {
+      this.abortControllers.delete(key)
+      this.pendingPromises.delete(key)
+    })
+
+    this.pendingPromises.set(key, promise)
+    return promise
+  }
+
+  async fetchWithDebounce(key, url, options, delay = 300) {
+    if (this._debounceTimers) this._debounceTimers = {}
+    if (this._debounceTimers[key]) {
+      clearTimeout(this._debounceTimers[key])
+    }
+    return new Promise((resolve, reject) => {
+      this._debounceTimers[key] = setTimeout(() => {
+        this.fetchWithCancel(key, url, options).then(resolve).catch(reject)
+      }, delay)
+    })
+  }
+
+  clearCache() {
+    this.cache.clear()
+  }
+}
+
+const requestCtrl = new RequestController()
+
 class AisWebSocket {
   constructor() {
     this.ws = null
@@ -73,33 +161,40 @@ class AisWebSocket {
   }
 }
 
-export async function fetchVesselsInBounds(west, south, east, north) {
-  try {
-    const res = await fetch(
-      `${API_BASE}/vessels?west=${west}&south=${south}&east=${east}&north=${north}`
-    )
-    return await res.json()
-  } catch {
-    return []
+export async function fetchVesselsInBounds(west, south, east, north, options = {}) {
+  const key = `vessels:${west.toFixed(2)}:${south.toFixed(2)}:${east.toFixed(2)}:${north.toFixed(2)}`
+  const url = `${API_BASE}/vessels?west=${west}&south=${south}&east=${east}&north=${north}`
+  if (options.debounce) {
+    return requestCtrl.fetchWithDebounce(key, url, {}, 300)
   }
+  return requestCtrl.fetchWithCancel(key, url)
 }
 
 export async function fetchVesselTrajectory(mmsi) {
-  try {
-    const res = await fetch(`${API_BASE}/trajectory?mmsi=${mmsi}`)
-    return await res.json()
-  } catch {
-    return []
-  }
+  const key = `trajectory:${mmsi}`
+  return requestCtrl.fetchWithCancel(key, `${API_BASE}/trajectory?mmsi=${mmsi}`)
 }
 
 export async function fetchStats() {
   try {
-    const res = await fetch(`${API_BASE}/stats`)
-    return await res.json()
+    return requestCtrl.fetchWithCancel('stats', `${API_BASE}/stats`)
   } catch {
     return { totalVessels: 0, activeVessels: 0, portVessels: 0, portCounts: {} }
   }
 }
 
-export { AisWebSocket }
+export async function fetchPortVessels(portName) {
+  const key = `port:${portName}`
+  return requestCtrl.fetchWithCancel(key, `${API_BASE}/port-vessels?port=${encodeURIComponent(portName)}`)
+}
+
+export async function fetchPolygonVessels(polygon) {
+  const key = `polygon:${polygon.map(p => `${p[0].toFixed(2)}_${p[1].toFixed(2)}`).join('|')}`
+  return requestCtrl.fetchWithCancel(key, `${API_BASE}/polygon-vessels`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ polygon }),
+  })
+}
+
+export { AisWebSocket, requestCtrl }

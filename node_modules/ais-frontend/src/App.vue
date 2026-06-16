@@ -1,7 +1,10 @@
 <template>
   <div class="dashboard">
     <VesselMap class="map-container" />
-    <StatsPanel class="stats-panel" />
+    <div class="left-panels">
+      <StatsPanel class="stats-panel" />
+      <WarningZonePanel class="warning-panel" />
+    </div>
     <VesselDetail v-if="selectedVessel" class="vessel-detail" />
     <HeaderBar class="header-bar" />
     <LegendPanel class="legend-panel" />
@@ -11,6 +14,7 @@
 <script setup>
 import VesselMap from './components/VesselMap.vue'
 import StatsPanel from './components/StatsPanel.vue'
+import WarningZonePanel from './components/WarningZonePanel.vue'
 import VesselDetail from './components/VesselDetail.vue'
 import HeaderBar from './components/HeaderBar.vue'
 import LegendPanel from './components/LegendPanel.vue'
@@ -126,11 +130,22 @@ html, body, #app {
   z-index: 10;
 }
 
-.stats-panel {
+.left-panels {
   position: absolute;
   top: 80px;
   left: 16px;
   z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
+}
+
+.stats-panel {
+}
+
+.warning-panel {
 }
 
 .vessel-detail {
